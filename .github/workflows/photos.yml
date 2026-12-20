@@ -2,6 +2,10 @@ name: Publish Dimac photo feeds
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'originals/**'
   schedule:
     - cron: '7,22,37,52 * * * *'
 
@@ -23,11 +27,11 @@ jobs:
       - name: Check whether Cloudflare has pending work
         id: queue
         env:
-          SCHEDULED: ${{ github.event_name == 'schedule' }}
+          CHECK_QUEUE: ${{ github.event_name != 'workflow_dispatch' }}
           WORKER_URL: ${{ vars.ASSET_WORKER_URL }}
           SYNC_TOKEN: ${{ secrets.ASSET_SYNC_TOKEN }}
         run: |
-          if [ "$SCHEDULED" = true ]; then
+          if [ "$CHECK_QUEUE" = true ]; then
             state=$(curl --fail-with-body --silent --show-error --max-time 30 \
               -H "Authorization: Bearer $SYNC_TOKEN" "${WORKER_URL%/}/sync/state")
             if ! jq -e '.needsWork == true' <<< "$state" > /dev/null; then
@@ -94,7 +98,7 @@ jobs:
           ASSET_WORKER_URL: ${{ vars.ASSET_WORKER_URL }}
           ASSET_SYNC_TOKEN: ${{ secrets.ASSET_SYNC_TOKEN }}
           PUBLICATION_RECEIPT: ${{ runner.temp }}/publication.json
-          SKIP_UNCHANGED: ${{ github.event_name == 'schedule' }}
+          SKIP_UNCHANGED: ${{ github.event_name != 'workflow_dispatch' }}
         run: |
           node asset-app/scripts/publish.ts
           if test -f site/index.html; then
