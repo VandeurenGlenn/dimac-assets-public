@@ -36,6 +36,12 @@ jobs:
             fi
           fi
           echo 'run=true' >> "$GITHUB_OUTPUT"
+      - name: Check out repository media
+        if: steps.queue.outputs.run == 'true'
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: media-repo
       - name: Check out private media tooling
         if: steps.queue.outputs.run == 'true'
         uses: actions/checkout@v4
@@ -83,6 +89,7 @@ jobs:
         env:
           LEGACY_SOURCE: ${{ github.workspace }}/dimac/src/assets/__realizations
           PAGES_OUTPUT: ${{ github.workspace }}/site
+          ASSET_REPO_MEDIA_DIR: ${{ github.workspace }}/media-repo
           PAGES_BASE_URL: ${{ steps.pages.outputs.base_url }}
           ASSET_WORKER_URL: ${{ vars.ASSET_WORKER_URL }}
           ASSET_SYNC_TOKEN: ${{ secrets.ASSET_SYNC_TOKEN }}
