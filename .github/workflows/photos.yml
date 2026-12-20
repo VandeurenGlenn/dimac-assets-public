@@ -2,6 +2,8 @@ name: Publish Dimac photo feeds
 
 on:
   workflow_dispatch:
+  repository_dispatch:
+    types: [asset-regeneration]
   push:
     branches: [main]
     paths:
@@ -20,6 +22,8 @@ jobs:
   build:
     if: github.event_name != 'schedule' || vars.ASSET_WORKER_URL != ''
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       deploy: ${{ steps.export.outputs.deploy }}
       receipt: ${{ steps.export.outputs.receipt }}
@@ -44,7 +48,7 @@ jobs:
         if: steps.queue.outputs.run == 'true'
         uses: actions/checkout@v4
         with:
-          persist-credentials: false
+          ref: main
           path: media-repo
       - name: Check out private media tooling
         if: steps.queue.outputs.run == 'true'
@@ -94,6 +98,7 @@ jobs:
           LEGACY_SOURCE: ${{ github.workspace }}/dimac/src/assets/__realizations
           PAGES_OUTPUT: ${{ github.workspace }}/site
           ASSET_REPO_MEDIA_DIR: ${{ github.workspace }}/media-repo
+          ASSET_COMMIT_VARIANTS: 'true'
           PAGES_BASE_URL: ${{ steps.pages.outputs.base_url }}
           ASSET_WORKER_URL: ${{ vars.ASSET_WORKER_URL }}
           ASSET_SYNC_TOKEN: ${{ secrets.ASSET_SYNC_TOKEN }}
