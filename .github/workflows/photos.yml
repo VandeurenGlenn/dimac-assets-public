@@ -20,7 +20,24 @@ jobs:
       deploy: ${{ steps.export.outputs.deploy }}
       receipt: ${{ steps.export.outputs.receipt }}
     steps:
+      - name: Check whether Cloudflare has pending work
+        id: queue
+        env:
+          SCHEDULED: ${{ github.event_name == 'schedule' }}
+          WORKER_URL: ${{ vars.ASSET_WORKER_URL }}
+          SYNC_TOKEN: ${{ secrets.ASSET_SYNC_TOKEN }}
+        run: |
+          if [ "$SCHEDULED" = true ]; then
+            state=$(curl --fail-with-body --silent --show-error --max-time 30 \
+              -H "Authorization: Bearer $SYNC_TOKEN" "${WORKER_URL%/}/sync/state")
+            if ! jq -e '.needsWork == true' <<< "$state" > /dev/null; then
+              echo 'No queued uploads or ready publications.'
+              exit 0
+            fi
+          fi
+          echo 'run=true' >> "$GITHUB_OUTPUT"
       - name: Check out private media tooling
+        if: steps.queue.outputs.run == 'true'
         uses: actions/checkout@v4
         with:
           repository: VandeurenGlenn/asset-app
@@ -29,6 +46,7 @@ jobs:
           persist-credentials: false
           path: asset-app
       - name: Check out existing public realization photos
+        if: steps.queue.outputs.run == 'true'
         uses: actions/checkout@v4
         with:
           repository: VandeurenGlenn/dimac
@@ -37,17 +55,19 @@ jobs:
           persist-credentials: false
           path: dimac
       - uses: actions/setup-node@v4
+        if: steps.queue.outputs.run == 'true'
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: asset-app/package-lock.json
       - name: Install Sharp
+        if: steps.queue.outputs.run == 'true'
         run: npm ci --no-audit --no-fund
         working-directory: asset-app
         env:
           SHARP_IGNORE_GLOBAL_LIBVIPS: '1'
       - name: Install the HEIC decoder
-        if: vars.ASSET_WORKER_URL != ''
+        if: steps.queue.outputs.run == 'true' && vars.ASSET_WORKER_URL != ''
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libheif-examples
@@ -55,8 +75,10 @@ jobs:
             sudo apt-get install -y --no-install-recommends libheif-plugin-libde265
           fi
       - uses: actions/configure-pages@v5
+        if: steps.queue.outputs.run == 'true'
         id: pages
       - name: Build WebP assets and public photo lists
+        if: steps.queue.outputs.run == 'true'
         id: export
         env:
           LEGACY_SOURCE: ${{ github.workspace }}/dimac/src/assets/__realizations
