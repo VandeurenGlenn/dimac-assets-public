@@ -41,7 +41,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: VandeurenGlenn/asset-app
-          ref: main
+          ref: 1105b87c35665fe50733230cdba5ba53c4e5502b
           ssh-key: ${{ secrets.ASSET_SOURCE_DEPLOY_KEY }}
           persist-credentials: false
           path: asset-app
@@ -89,7 +89,7 @@ jobs:
           PUBLICATION_RECEIPT: ${{ runner.temp }}/publication.json
           SKIP_UNCHANGED: ${{ github.event_name == 'schedule' }}
         run: |
-          node asset-app/scripts/publish.mjs
+          node asset-app/scripts/publish.ts
           if test -f site/index.html; then
             echo 'deploy=true' >> "$GITHUB_OUTPUT"
             if test -f "$PUBLICATION_RECEIPT"; then
