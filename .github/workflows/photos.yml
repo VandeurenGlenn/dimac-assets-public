@@ -1,0 +1,104 @@
+name: Publish Dimac photo feeds
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dimac-assets-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name != 'schedule' || vars.ASSET_WORKER_URL != ''
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.export.outputs.deploy }}
+      receipt: ${{ steps.export.outputs.receipt }}
+    steps:
+      - name: Check out private media tooling
+        uses: actions/checkout@v4
+        with:
+          repository: VandeurenGlenn/asset-app
+          ref: main
+          ssh-key: ${{ secrets.ASSET_SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+          path: asset-app
+      - name: Check out existing public realization photos
+        uses: actions/checkout@v4
+        with:
+          repository: VandeurenGlenn/dimac
+          ref: 63a9b52187773445a5cdca930bc67f195592cdf7
+          sparse-checkout: src/assets/__realizations
+          persist-credentials: false
+          path: dimac
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: asset-app/package-lock.json
+      - name: Install Sharp
+        run: npm ci --no-audit --no-fund
+        working-directory: asset-app
+        env:
+          SHARP_IGNORE_GLOBAL_LIBVIPS: '1'
+      - name: Install the HEIC decoder
+        if: vars.ASSET_WORKER_URL != ''
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libheif-examples
+          if apt-cache show libheif-plugin-libde265 >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends libheif-plugin-libde265
+          fi
+      - uses: actions/configure-pages@v5
+        id: pages
+      - name: Build WebP assets and public photo lists
+        id: export
+        env:
+          LEGACY_SOURCE: ${{ github.workspace }}/dimac/src/assets/__realizations
+          PAGES_OUTPUT: ${{ github.workspace }}/site
+          PAGES_BASE_URL: ${{ steps.pages.outputs.base_url }}
+          ASSET_WORKER_URL: ${{ vars.ASSET_WORKER_URL }}
+          ASSET_SYNC_TOKEN: ${{ secrets.ASSET_SYNC_TOKEN }}
+          PUBLICATION_RECEIPT: ${{ runner.temp }}/publication.json
+          SKIP_UNCHANGED: ${{ github.event_name == 'schedule' }}
+        run: |
+          node asset-app/scripts/publish.mjs
+          if test -f site/index.html; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+            if test -f "$PUBLICATION_RECEIPT"; then
+              echo "receipt=$(cat "$PUBLICATION_RECEIPT")" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.export.outputs.deploy == 'true'
+        with:
+          path: site
+  deploy:
+    if: needs.build.outputs.deploy == 'true'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
+      - name: Confirm the deployment to the asset library
+        if: needs.build.outputs.receipt != ''
+        env:
+          WORKER_URL: ${{ vars.ASSET_WORKER_URL }}
+          SYNC_TOKEN: ${{ secrets.ASSET_SYNC_TOKEN }}
+          RECEIPT: ${{ needs.build.outputs.receipt }}
+        run: |
+          curl --fail-with-body --silent --show-error --retry 3 --max-time 30 \
+            -H "Authorization: Bearer $SYNC_TOKEN" -H 'Content-Type: application/json' \
+            --data "$RECEIPT" "${WORKER_URL%/}/sync/published"
